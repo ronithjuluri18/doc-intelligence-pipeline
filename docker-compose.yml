@@ -1,4 +1,3 @@
-version: "3.8"
 
 services:
   # ─── N8N: the automation postman ─────────────────────────────────────────
