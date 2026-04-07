@@ -1,0 +1,70 @@
+version: "3.8"
+
+services:
+  # ─── N8N: the automation postman ─────────────────────────────────────────
+  # N8N watches your upload folder and kicks off the pipeline automatically
+  n8n:
+    image: n8nio/n8n:latest
+    container_name: doc_n8n
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    environment:
+      - N8N_BASIC_AUTH_ACTIVE=false
+      - N8N_HOST=localhost
+      - N8N_PORT=5678
+      - WEBHOOK_URL=http://localhost:5678
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./ingestion/sample_docs:/files   # this folder is watched for new docs
+    depends_on:
+      - postgres
+
+  # ─── PostgreSQL: the database where extracted data is stored ─────────────
+  postgres:
+    image: postgres:15
+    container_name: doc_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: docpipeline
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: admin123
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./storage/schema.sql:/docker-entrypoint-initdb.d/schema.sql
+
+  # ─── FastAPI: the Python brain that calls the AI and saves results ────────
+  api:
+    build: ./api
+    container_name: doc_api
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
+      - LLM_PROVIDER=${LLM_PROVIDER:-openai}
+      - DATABASE_URL=postgresql://admin:admin123@postgres:5432/docpipeline
+    volumes:
+      - ./ingestion/sample_docs:/files
+      - ./extraction:/app/extraction
+    depends_on:
+      - postgres
+
+  # ─── Streamlit: the visual dashboard you show to recruiters ──────────────
+  dashboard:
+    build: ./dashboard
+    container_name: doc_dashboard
+    restart: unless-stopped
+    ports:
+      - "8501:8501"
+    environment:
+      - API_URL=http://api:8000
+    depends_on:
+      - api
+
+volumes:
+  n8n_data:
+  pg_data:
